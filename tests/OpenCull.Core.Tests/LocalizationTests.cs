@@ -41,7 +41,7 @@ public sealed class LocalizationTests
 
     [Theory]
     [InlineData("en", "New project…", "Preferences", "Compare group", "Delete", "Keep JPEG", "To edit")]
-    [InlineData("zh-Hans", "新建项目…", "偏好设置", "对比分组", "删除", "保留 JPEG", "待修图")]
+    [InlineData("zh-Hans", "新建项目…", "偏好设置", "对比组内照片", "删除", "保留 JPEG", "待修")]
     public Task LocalizedWindowsAndProjectData(string language, string menu, string title, string group, string reject, string move, string edit) =>
         UiTestHost.RunAsync(() =>
         {

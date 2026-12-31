@@ -18,7 +18,7 @@ Available in English, French, and Simplified Chinese.
 
 ## Install on Windows x64
 
-1. Get the portable Windows x64 ZIP from [Releases](https://github.com/HadrienAE/OpenCull/releases) when available. If there is no portable package, [build from source](#development).
+1. Get the portable Windows x64 ZIP from [Releases](https://github.com/HadrienAE/OpenCull/releases).
 2. Extract the entire ZIP into a local folder.
 3. Run **OpenCull.exe**. Keep the extracted files together.
 

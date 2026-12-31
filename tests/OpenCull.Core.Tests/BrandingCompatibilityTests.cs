@@ -47,7 +47,7 @@ public sealed class BrandingCompatibilityTests
                 window.Show(); window.UpdateLayout();
                 Assert.Equal("OpenCull", typeof(MainWindow).Assembly.GetName().Name);
                 Assert.Contains("OpenCull", window.Title);
-                Assert.Equal("1.4.1", typeof(MainWindow).Assembly.GetName().Version?.ToString(3));
+                Assert.Equal("1.4.2", typeof(MainWindow).Assembly.GetName().Version?.ToString(3));
                 Assert.NotNull(window.Icon);
                 var icon = BitmapFrame.Create(new Uri("pack://application:,,,/OpenCull;component/Assets/OpenCull.ico"));
                 Assert.True(icon.PixelWidth >= 16);
