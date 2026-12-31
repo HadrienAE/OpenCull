@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenCull.App/OpenCull.App.csproj" />
+    <Project Path="src/OpenCull.Core/OpenCull.Core.csproj" />
+    <Project Path="src/OpenCull.Imaging/OpenCull.Imaging.csproj" />
+    <Project Path="src/OpenCull.Persistence/OpenCull.Persistence.csproj" />
+  </Folder>
+</Solution>

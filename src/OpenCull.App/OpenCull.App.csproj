@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+    <ProjectReference Include="..\OpenCull.Core\OpenCull.Core.csproj" />
+    <ProjectReference Include="..\OpenCull.Persistence\OpenCull.Persistence.csproj" />
+    <ProjectReference Include="..\OpenCull.Imaging\OpenCull.Imaging.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets/OpenCull.ico" />
+    <Resource Include="Assets/OpenCull.png" />
+    <Resource Include="Assets/GroupingExamples.png" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>OpenCull</AssemblyName>
+    <RootNamespace>OpenCull.App</RootNamespace>
+    <ApplicationIcon>Assets/OpenCull.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+</Project>

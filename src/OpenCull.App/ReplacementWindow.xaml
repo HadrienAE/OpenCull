@@ -1,0 +1,37 @@
+<local:ThemedWindow x:Class="OpenCull.App.ReplacementWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:lang="clr-namespace:OpenCull.App.Localization"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:OpenCull.App"
+    Title="{x:Static lang:Labels.OpencullChangedPhotos}" WindowStartupLocation="CenterOwner"
+    Width="680" Height="460" MinWidth="520" MinHeight="350" ShowInTaskbar="False"
+    Background="{DynamicResource Frame}" Foreground="{DynamicResource Ink}">
+    <DockPanel Margin="18">
+        <TextBlock DockPanel.Dock="Top" x:Name="Heading" Style="{StaticResource DialogHeading}"/>
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,6,0,10"
+                   Text="{x:Static lang:Labels.TheseFilesChangedSelectPhotosTo}"/>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button Content="{x:Static lang:Labels.SelectAll}" Click="SelectAll_Click" Style="{StaticResource QuietButton}"/>
+            <Button Content="{x:Static lang:Labels.DeselectAll}" Click="Clear_Click" Style="{StaticResource QuietButton}" Margin="6,0,0,0"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="{x:Static lang:Labels.Cancel}" IsCancel="True" Margin="0,0,8,0"/>
+            <Button Content="{x:Static lang:Labels.Confirm}" Click="Confirm_Click" Style="{StaticResource PrimaryButton}"/>
+        </StackPanel>
+        <ListBox x:Name="Photos" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 Background="{DynamicResource Panel}" AutomationProperties.Name="{x:Static lang:Labels.ClassificationsToKeep}">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <CheckBox IsChecked="{Binding Keep, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="6" AutomationProperties.Name="{Binding Path}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Path}" TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </CheckBox>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</local:ThemedWindow>

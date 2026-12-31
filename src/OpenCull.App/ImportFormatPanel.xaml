@@ -1,0 +1,79 @@
+<UserControl x:Class="OpenCull.App.ImportFormatPanel"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:lang="clr-namespace:OpenCull.App.Localization"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Segoe UI" FontSize="14" Foreground="{DynamicResource Ink}"
+             UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <UserControl.Resources>
+        <Style x:Key="Count" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Panel}" Padding="26,16">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="{x:Static lang:Labels.Cancel}" IsCancel="True" MinWidth="86" Height="36" FontSize="14"/>
+                    <Button x:Name="Confirm" Content="{x:Static lang:Labels.Confirm}" IsDefault="True" Margin="10,0,0,0"
+                            Style="{StaticResource PrimaryButton}" MinWidth="106" Height="36" FontSize="14"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72E;" FontSize="14"
+                               Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Style="{StaticResource Caption}" Text="{x:Static lang:Labels.YourFilesWillStayUnchanged}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="28,22,28,24">
+                <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
+                <DockPanel Margin="0,8,0,20">
+                    <Path Data="M 1,2 H 6 L 8,4 H 16 V 14 H 1 Z M 1,6 H 16" Margin="0,0,8,0"
+                          StrokeLineJoin="Round" StrokeThickness="1.3" VerticalAlignment="Center" Stroke="{DynamicResource Muted}"/>
+                    <TextBlock x:Name="Folder" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+                </DockPanel>
+                <Border Background="{DynamicResource Panel}" CornerRadius="8" Padding="0,13,0,15">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/>
+                            <ColumnDefinition Width="1"/><ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="Pairs" Style="{StaticResource Count}"/>
+                            <TextBlock x:Name="PairLabel" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="{DynamicResource Line}" Margin="0,5"/>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock x:Name="Jpegs" Style="{StaticResource Count}"/>
+                            <TextBlock x:Name="JpegLabel" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="{DynamicResource Line}" Margin="0,5"/>
+                        <StackPanel Grid.Column="4">
+                            <TextBlock x:Name="Raws" Style="{StaticResource Count}"/>
+                            <TextBlock x:Name="RawLabel" Style="{StaticResource Caption}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <TextBlock x:Name="Ambiguous" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0"
+                           Foreground="{DynamicResource Warning}" LineHeight="21"/>
+                <TextBlock TextWrapping="Wrap" LineHeight="21" Margin="0,16,0,0"
+                           Text="{x:Static lang:Labels.OpencullPairsJpegAndRawFiles}"/>
+                <TextBlock FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,7,0,0"
+                           Text="{x:Static lang:Labels.ExampleImg0123JpgImg0123}"/>
+                <TextBlock Text="{x:Static lang:Labels.WhichFilesShouldBeImported}" FontWeight="SemiBold" FontSize="16" Margin="0,24,0,9"/>
+                <ComboBox x:Name="Choices" AutomationProperties.Name="{x:Static lang:Labels.ImportFormats}" FontSize="14"
+                          Padding="12,7" MinHeight="38"/>
+                <TextBlock x:Name="Impact" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Muted}" LineHeight="21" MinHeight="42" Margin="0,10,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

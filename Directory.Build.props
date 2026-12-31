@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <Product>OpenCull</Product>
+    <!-- The .NET 10.0.201 Source Link provider rejects SHA-256 Git revision IDs. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <PublishRepositoryUrl>false</PublishRepositoryUrl>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <Version>1.4.1</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

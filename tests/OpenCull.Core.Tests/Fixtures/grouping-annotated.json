@@ -1,0 +1,12 @@
+{
+  "description": "Hand-labelled synthetic cadence and similarity features; not a real-camera benchmark.",
+  "samples": [
+    { "path": "fast-a.jpg", "seconds": 0.0, "scene": 0, "expected": "same" },
+    { "path": "fast-b.jpg", "seconds": 0.2, "scene": 0, "expected": "same" },
+    { "path": "fast-c.jpg", "seconds": 0.4, "scene": 0, "expected": "same" },
+    { "path": "slow-a.jpg", "seconds": 12.0, "scene": 0, "expected": "same" },
+    { "path": "slow-b.jpg", "seconds": 14.0, "scene": 0, "expected": "same" },
+    { "path": "slow-c.jpg", "seconds": 16.0, "scene": 0, "expected": "same" },
+    { "path": "other.jpg", "seconds": 16.2, "scene": 1, "expected": "other" }
+  ]
+}
