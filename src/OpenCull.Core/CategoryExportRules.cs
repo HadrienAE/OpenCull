@@ -74,7 +74,8 @@ public static class CategoryExportRules
                         var generated = new PlannedFile(Guid.NewGuid().ToString("N"), photo.JpegPath, photo.Category,
                             action.Kind, action.Source, action.Destination, 0, DateTime.UtcNow.Ticks, RatingTransfer.Hash([]))
                             { Generated = true, Rating = action.Rating };
-                        planned.Add(generated with { OutputHash = RatingTransfer.Hash(XmpRating.Update(null, action.Rating)) });
+                        var sidecar = XmpRating.Update(null, action.Rating);
+                        planned.Add(generated with { OutputHash = RatingTransfer.Hash(sidecar), OutputLength = sidecar.LongLength });
                         continue;
                     }
                     var info = new FileInfo(action.Source);
@@ -88,9 +89,9 @@ public static class CategoryExportRules
                     if (step.Rating > 0)
                     {
                         var output = await RatingTransfer.RenderAsync(step, token).ConfigureAwait(false);
-                        step = step with { OutputHash = RatingTransfer.Hash(output) };
+                        step = step with { OutputHash = RatingTransfer.Hash(output), OutputLength = output.LongLength };
                     }
-                    planned.Add(step);
+                    planned.Add(step with { DirectMove = step.CanMoveDirectly() });
                 }
                 entry.CheckCompanion();
                 foreach (var file in planned.Where(file => file.Destination is not null))

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace OpenCull.Core;
 
 public enum FileActionKind { Move, Recycle, Copy }
-public enum FileActionState { Pending, Copying, CopyReady, Verified, Removing, Completed }
+public enum FileActionState { Pending, Copying, CopyReady, Verified, Removing, Completed, Moving }
 
 public sealed record ValidationDestinations(string A, string B, string C, bool PreserveSubfolders);
 public sealed record ValidationIssue(string Path, string Message, bool Blocking);
@@ -17,6 +17,14 @@ public sealed record PlannedFile(
     public int Rating { get; init; }
     public bool Generated { get; init; }
     public string? OutputHash { get; init; }
+    public long? OutputLength { get; init; }
+    // Persist the strategy so existing journals continue their original copy workflow.
+    public bool DirectMove { get; init; }
+
+    internal bool CanMoveDirectly() =>
+        Kind == FileActionKind.Move && Rating == 0 && !Generated && OutputHash is null
+        && Destination is not null && OperatingSystem.IsWindows()
+        && string.Equals(Path.GetPathRoot(Source), Path.GetPathRoot(Destination), StringComparison.OrdinalIgnoreCase);
 }
 public sealed record ValidationBatch(
     string Id, DateTime CreatedUtc, string RootFolder, ValidationDestinations Destinations,
@@ -205,8 +213,9 @@ public sealed class ValidationPlanner
                         throw new IOException(UiText.Get("Le fichier a changé pendant la prévisualisation."));
                     }
 
-                    pair.Add(new(Guid.NewGuid().ToString("N"), photo.JpegPath, photo.Category, kind, source,
-                        destination, length, modified, hash));
+                    var step = new PlannedFile(Guid.NewGuid().ToString("N"), photo.JpegPath, photo.Category, kind, source,
+                        destination, length, modified, hash);
+                    pair.Add(step with { DirectMove = step.CanMoveDirectly() });
                 }
 
                 foreach (var step in pair.Where(step => step.Destination is not null))

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using OpenCull.App;
 using OpenCull.Core;
@@ -43,11 +44,59 @@ public sealed class ValidationInteractionTests
                 }
                 finally { await CloseWindow(first); }
                 await store.SaveDecisionAsync(photos[1].JpegPath, PhotoCategory.Rejected, 3, category.Id);
+                var preview = new ValidationWindow(store, [category], keepOriginals: true)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = -30000,
+                    ShowActivated = false, ShowInTaskbar = false, Width = 900, Height = 560
+                };
+                try
+                {
+                    preview.ReadCapacity = _ => new DiskCapacity(8000, 10000);
+                    preview.Show();
+                    await preview.InitializeAsync();
+                    var required = new FileInfo(photos[1].JpegPath).Length + new FileInfo(photos[1].RawPath!).Length;
+                    foreach (var (available, name) in new[] { (required + 7000, "normal"), (required + 400, "low"), (1L, "blocked") })
+                    {
+                        preview.ReadCapacity = _ => new DiskCapacity(available, 10000);
+                        await preview.PreviewAsync();
+                        preview.UpdateLayout();
+                        Assert.Equal(Visibility.Visible, ((DockPanel)preview.FindName("SpacePanel")).Visibility);
+                        Assert.Equal(available >= required, ((Button)preview.FindName("ExecuteButton")).IsEnabled);
+                        WorkflowWindowTests.Capture(preview, "space-" + name);
+                    }
+                    var drives = (ItemsControl)preview.FindName("SpaceRows");
+                    var row = drives.Items[0];
+                    drives.ItemsSource = new[] { row, row, row };
+                    preview.CategoryRulesPanel.IsExpanded = true;
+                    preview.UpdateLayout();
+                    Assert.True(preview.OperationsGrid.ActualHeight >= 55);
+                    Assert.True(preview.IssuesList.ActualHeight >= 26);
+                    preview.CategoryRulesPanel.IsExpanded = false;
+                    preview.Height = 720;
+                    var collision = Path.Combine(category.Destination!, "1.jpg");
+                    File.WriteAllText(collision, "existing file");
+                    await preview.PreviewAsync();
+                    preview.UpdateLayout();
+                    Assert.True(preview.ErrorsButton.IsVisible);
+                    Assert.InRange(preview.WarningsRow.ActualHeight / preview.OperationsGrid.ActualHeight, 1.47, 1.53);
+                    File.Delete(collision);
+                }
+                finally { await CloseWindow(preview); }
                 var second = CreateWindow();
                 try
                 {
                     second.Show(); await second.InitializeAsync();
+                    Assert.Equal(Visibility.Collapsed, ((DockPanel)second.FindName("SpacePanel")).Visibility);
                     Assert.Equal(2, ((DataGrid)second.FindName("OperationsGrid")).Items.Count);
+                    Assert.True(((Button)second.FindName("ExecuteButton")).IsEnabled);
+                    second.ReadCapacity = _ => throw new IOException();
+                    await second.ExecuteAsync(confirmIncomplete: (_, _) => Task.FromResult(true));
+                    Assert.False(((Button)second.FindName("ExecuteButton")).IsEnabled);
+                    Assert.Equal(Visibility.Visible, ((DockPanel)second.FindName("SpacePanel")).Visibility);
+                    Assert.True(File.Exists(photos[1].JpegPath));
+                    Assert.False(File.Exists(Path.Combine(category.Destination!, "1.jpg")));
+                    second.ReadCapacity = DiskCapacity.Read;
+                    await second.PreviewAsync();
                     Assert.True(((Button)second.FindName("ExecuteButton")).IsEnabled);
                     await second.ExecuteAsync(confirmIncomplete: (unclassified, unrated) => { Assert.Equal(0, unclassified); Assert.Equal(0, unrated); return Task.FromResult(true); });
                     Assert.True((await store.ReadValidationAsync())!.Finalized);
@@ -84,11 +133,64 @@ public sealed class ValidationInteractionTests
                     var grid = (DataGrid)window.FindName("OperationsGrid");
                     var execute = (Button)window.FindName("ExecuteButton");
                     Assert.Equal(2, grid.Items.Count); Assert.True(execute.IsEnabled);
+                    Assert.Equal(Visibility.Collapsed, ((DockPanel)window.FindName("SpacePanel")).Visibility);
                     Assert.Null(window.FindName("PlanConfirmed")); Assert.Null(window.FindName("PreviewButton"));
-                    var unpaired = ((ListBox)window.FindName("IssuesList")).Items.Cast<string>().ToArray();
+                    var list = (ListBox)window.FindName("IssuesList");
+                    var unpaired = list.Items.Cast<ValidationWindow.IssueRow>().ToArray();
                     Assert.Equal(2, unpaired.Length);
                     Assert.Null(window.FindName("UnpairedList"));
-                    Assert.Contains(unpaired, text => text.Contains(lone)); Assert.Contains(unpaired, text => text.Contains(loneRaw));
+                    Assert.Contains(unpaired, row => row.PreviewPath == lone && row.Name == "lone.jpg");
+                    Assert.Contains(unpaired, row => row.FullPath == loneRaw);
+                    list.ItemsSource = Enumerable.Range(1, 10).Select(index =>
+                        new ValidationWindow.IssueRow(lone, false, ["Unpaired JPEG", $"Missing RAW companion {index}"])).ToArray();
+                    window.UpdateLayout();
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    var panel = (Expander)window.FindName("IssuesPanel");
+                    Assert.True(panel.IsExpanded && panel.IsVisible);
+                    var splitter = (GridSplitter)window.FindName("ReviewSplitter");
+                    Assert.True(splitter.IsVisible);
+                    void ResetSplit()
+                    {
+                        splitter.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                            { RoutedEvent = Control.MouseDoubleClickEvent });
+                        window.UpdateLayout();
+                    }
+                    ResetSplit();
+                    var automatic = list.ActualHeight;
+                    var tableHeight = grid.ActualHeight;
+                    Assert.InRange(window.WarningsRow.ActualHeight / tableHeight, 0.52, 0.56);
+                    splitter.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, Key.Up)
+                        { RoutedEvent = Keyboard.KeyDownEvent });
+                    window.UpdateLayout();
+                    Assert.True(list.ActualHeight > automatic);
+                    Assert.True(grid.ActualHeight < tableHeight);
+                    ResetSplit();
+                    Assert.Equal(automatic, list.ActualHeight, 1);
+                    WorkflowWindowTests.Capture(window, "warnings-expanded");
+                    list.ItemsSource = Enumerable.Repeat(unpaired[0], 11).ToArray();
+                    ResetSplit();
+                    Assert.InRange(window.WarningsRow.ActualHeight / grid.ActualHeight, 0.98, 1.02);
+                    Assert.False(window.CategoryRulesPanel.IsExpanded);
+                    Assert.True(window.OperationsPanel.IsExpanded);
+                    window.OperationsPanel.IsExpanded = false;
+                    window.UpdateLayout();
+                    Assert.False(grid.IsVisible);
+                    Assert.False(splitter.IsVisible);
+                    Assert.True(list.ActualHeight > automatic);
+                    Assert.True(window.ValidationStatus.IsVisible);
+                    panel.IsExpanded = false;
+                    window.UpdateLayout();
+                    Assert.False(list.IsVisible);
+                    Assert.True(window.ExecuteButton.IsVisible);
+                    window.OperationsPanel.IsExpanded = true;
+                    panel.IsExpanded = false;
+                    window.UpdateLayout();
+                    Assert.False(splitter.IsVisible);
+                    Assert.True(grid.ActualHeight > tableHeight);
+                    list.ItemsSource = unpaired;
+                    panel.IsExpanded = true;
+                    window.UpdateLayout();
+                    Assert.True(list.ActualHeight < automatic);
                     Assert.Null(await store.ReadValidationAsync()); Assert.True(File.Exists(jpeg));
                     var removal = new PausingRemoval();
                     await window.ExecuteAsync(removal, (unclassified, unrated) =>

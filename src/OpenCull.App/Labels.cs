@@ -4,6 +4,11 @@ namespace OpenCull.App.Localization;
 
 public static class Labels
 {
+    public static string DiskSpace => UiText.Get("Espace disque");
+    public static string ResizeIssues => UiText.Get("Glisser pour redimensionner les tableaux. Double-cliquer pour rétablir la répartition automatique.");
+    public static string FreeBefore => UiText.Get("Libre avant export");
+    public static string ExportSize => UiText.Get("Requis pour l’export");
+    public static string RefreshSpace => UiText.Get("Revérifier l’espace");
     public static string Maximize => UiText.Get("Agrandir");
     public static string Restore => UiText.Get("Restaurer");
     public static string Categorized => UiText.Get("Catégorisées");

@@ -58,7 +58,7 @@ public sealed class ValidationTests : IDisposable
         var original = File.ReadAllBytes(photo.JpegPath);
         using var store = await Store();
         await store.SaveGroupsAsync([new("manual", [photo.JpegPath], true)]);
-        var plan = await Plan();
+        var plan = await CopyBasedPlan();
         var observing = new FaultJournal(store)
         {
             BeforeFile = step =>
@@ -137,7 +137,7 @@ public sealed class ValidationTests : IDisposable
     {
         var photo = Add("photo", PhotoCategory.GoodToEdit);
         using var store = await Store();
-        var plan = await Plan();
+        var plan = await CopyBasedPlan();
         var journal = new FaultJournal(store)
         {
             BeforeFile = step =>
@@ -161,7 +161,7 @@ public sealed class ValidationTests : IDisposable
     {
         var photo = Add("photo", PhotoCategory.GoodToEdit);
         using var store = await Store();
-        var plan = await Plan();
+        var plan = await CopyBasedPlan();
         var failed = false;
         var fault = new FaultJournal(store)
         {
@@ -232,7 +232,7 @@ public sealed class ValidationTests : IDisposable
     {
         var photo = Add("photo", PhotoCategory.GoodToEdit);
         using var store = await Store();
-        var plan = await Plan();
+        var plan = await CopyBasedPlan();
         using var cancellation = new CancellationTokenSource();
         var journal = new FaultJournal(store)
         {
@@ -278,6 +278,64 @@ public sealed class ValidationTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(Source, "output")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ResumesDirectMoveOnEitherSideOfRename(bool beforeRename)
+    {
+        Add("photo", PhotoCategory.GoodToEdit);
+        using var store = await Store();
+        var plan = await Plan();
+        Assert.All(plan.Files, file => Assert.True(file.DirectMove));
+        Assert.Empty(await ExportSpace.CheckAsync(plan.Files, _ => new(0, 100)));
+        using var cancellation = new CancellationTokenSource();
+        var journal = new FaultJournal(store)
+        {
+            BeforeFile = file =>
+            {
+                if (beforeRename && file.State == FileActionState.Moving) { cancellation.Cancel(); }
+                if (!beforeRename && file.State == FileActionState.Completed) { throw new IOException("Interrupted after rename"); }
+            }
+        };
+        var execution = new ValidationExecutor(journal, new TestTrash(_folder))
+            .ExecuteAsync(plan, Document, true, cancellationToken: cancellation.Token);
+        if (beforeRename) { await Assert.ThrowsAnyAsync<OperationCanceledException>(() => execution); }
+        else { await Assert.ThrowsAsync<IOException>(() => execution); }
+        var pending = (await store.ReadValidationAsync())!;
+        var moving = Assert.Single(pending.Files, file => file.State == FileActionState.Moving);
+        Assert.Equal(beforeRename, File.Exists(moving.Source));
+        Assert.Equal(!beforeRename, File.Exists(moving.Destination));
+        var result = await new ValidationExecutor(store, new TestTrash(_folder)).ExecuteAsync(pending, Document, true);
+        Assert.True(result.Finalized);
+        foreach (var file in result.Files)
+        {
+            Assert.False(File.Exists(file.Source));
+            Assert.Equal(file.Sha256, await ValidationPaths.HashAsync(file.Destination!, default));
+        }
+    }
+
+    [Fact]
+    public async Task DirectMoveNeverOverwritesALateCollisionOrRecyclesItsCompanion()
+    {
+        var photo = Add("photo", PhotoCategory.JpegOnly);
+        using var store = await Store();
+        var plan = await Plan();
+        var target = Assert.Single(plan.Files, file => file.DirectMove).Destination!;
+        var journal = new FaultJournal(store)
+        {
+            BeforeFile = file =>
+            {
+                if (file.State == FileActionState.Moving) { File.WriteAllText(target, "other"); }
+            }
+        };
+        var trash = new TestTrash(_folder);
+        await Assert.ThrowsAsync<IOException>(() => new ValidationExecutor(journal, trash).ExecuteAsync(plan, Document, true));
+        Assert.Equal("other", File.ReadAllText(target));
+        Assert.True(File.Exists(photo.JpegPath));
+        Assert.True(File.Exists(photo.RawPath));
+        Assert.Empty(trash.Removed);
+    }
+
     private LogicalPhoto Add(string name, PhotoCategory category, bool raw = true)
     {
         var jpeg = Path.Combine(Source, name + ".jpg");
@@ -292,6 +350,13 @@ public sealed class ValidationTests : IDisposable
 
     private Task<SqliteSessionStore> Store() => SqliteSessionStore.CreateAsync(Path.Combine(_folder, "project.ocproj"), Document);
     private Task<ValidationBatch> Plan() => new ValidationPlanner().PlanAsync(Document, Destinations);
+
+    // Older journals and cross-volume moves still use the verified copy path.
+    private async Task<ValidationBatch> CopyBasedPlan()
+    {
+        var plan = await Plan();
+        return plan with { Files = plan.Files.Select(file => file with { DirectMove = false }).ToArray() };
+    }
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     private sealed class TestTrash(string root) : IPhotoRemoval

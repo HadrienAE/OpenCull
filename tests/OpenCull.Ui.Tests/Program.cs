@@ -469,7 +469,8 @@ internal static class Program
         Directory.CreateDirectory(target);
         File.WriteAllText(collision, "existing");
         var blocked = await Preview(true);
-        Check(blocked.IssuesList.Items.Cast<string>().Any(item => item.Contains(collision) && item.Contains("BLOQUANT")),
+        Check(blocked.IssuesList.Items.Cast<ValidationWindow.IssueRow>().Any(item => item.Blocking &&
+            (item.FullPath == collision || item.Details.Contains(collision) || item.Reason.Contains(collision))),
             "Collision lists the exact destination");
         Check(blocked.ErrorsButton.IsVisible && !blocked.ExecuteButton.IsEnabled, "Blocking errors replace validation with error details");
         await blocked.ExecuteAsync();

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace OpenCull.Core;
 
 public interface IValidationJournal
@@ -15,7 +17,7 @@ public interface IPhotoRemoval
 
 public sealed record ValidationExecutionProgress(PlannedFile File, int Completed, int Total);
 
-/// <summary>Copies every destination first, verifies bytes, then performs journalled source removals.</summary>
+/// <summary>Verifies copies, journals direct moves, then processes source removals.</summary>
 public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval removal)
 {
     public Task<ValidationBatch> ExecuteAsync(ValidationBatch batch, SessionDocument current,
@@ -40,6 +42,13 @@ public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval
         }
 
         ValidateStructure(batch, current);
+        var volumes = await ExportSpace.CheckAsync(batch.Files, DiskCapacity.Read, cancellationToken).ConfigureAwait(false);
+        if (volumes.FirstOrDefault(volume => volume.Blocked) is { } blocked)
+        {
+            var message = blocked.Capacity is null ? UiText.Get("Disque inaccessible") : UiText.Get("Espace insuffisant");
+            throw new IOException($"{blocked.Root} · {message}");
+        }
+        cancellationToken.ThrowIfCancellationRequested();
         var categoryPhotos = batch.CategoryPhotos?.ToDictionary(photo => photo.JpegPath, StringComparer.OrdinalIgnoreCase);
         var steps = batch.Files.ToArray();
         var completed = steps.Count(step => step.State == FileActionState.Completed);
@@ -55,12 +64,12 @@ public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval
 
         try
         {
-            // No source is removed until all move destinations have durable, verified copies.
+            // Finish all writes that require additional space before moving any source.
             for (var index = 0; index < steps.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var step = steps[index];
-                if (step.Kind == FileActionKind.Recycle) { continue; }
+                if (step.Kind == FileActionKind.Recycle || step.DirectMove) { continue; }
                 if (step.State == FileActionState.Completed)
                 {
                     await CheckDestinationAsync(step, cancellationToken).ConfigureAwait(false);
@@ -135,6 +144,23 @@ public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval
 
             for (var index = 0; index < steps.Length; index++)
             {
+                var step = steps[index];
+                if (!step.DirectMove) { continue; }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (batch.Categories is not null)
+                {
+                    CategoryExportRules.CheckLiveCompanions(categoryPhotos![step.PhotoPath], current.Options);
+                }
+                else if (ValidationPaths.HasSidecar(step.Source))
+                {
+                    throw new IOException(UiText.Get("Un sidecar XMP est apparu ; source conservée."));
+                }
+                progress?.Report(UiText.Get("Déplacer") + " · " + step.Source);
+                await MoveDirectAsync(step, updated => Set(index, updated), cancellationToken).ConfigureAwait(false);
+            }
+
+            for (var index = 0; index < steps.Length; index++)
+            {
                 cancellationToken.ThrowIfCancellationRequested();
                 var step = steps[index];
                 if (step.State == FileActionState.Completed) { continue; }
@@ -191,6 +217,48 @@ public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval
         }
     }
 
+    // No COPY_ALLOWED or REPLACE_EXISTING flags. A changed volume or a collision
+    // must stop the operation instead of implicitly copying or replacing a file.
+    [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool RenameFile(string source, string destination, uint flags);
+
+    private static async Task MoveDirectAsync(PlannedFile step, Func<PlannedFile, Task> save, CancellationToken token)
+    {
+        var destination = step.Destination!;
+        ValidationPaths.CheckNoLinks(step.Source);
+        ValidationPaths.CheckNoLinks(destination);
+        if (step.State == FileActionState.Completed)
+        {
+            await CheckDestinationAsync(step, token).ConfigureAwait(false);
+            return;
+        }
+
+        // Only a durable intent allows recovery after a rename but before the final journal write.
+        if (step.State == FileActionState.Pending || File.Exists(step.Source))
+        {
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                throw new IOException(UiText.Get("Collision apparue : ") + destination);
+            }
+            await CheckSourceAsync(step, token).ConfigureAwait(false);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            ValidationPaths.CheckNoLinks(destination);
+            if (step.State == FileActionState.Pending)
+            {
+                step = step with { State = FileActionState.Moving };
+                await save(step).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            if (!RenameFile(step.Source, destination, 0))
+            {
+                var error = new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                throw new IOException($"{destination} · {error.Message}", error);
+            }
+        }
+        await CheckDestinationAsync(step, token).ConfigureAwait(false);
+        await save(step with { State = FileActionState.Completed, RemovalResult = "Verified direct move" }).ConfigureAwait(false);
+    }
+
     private static async Task CheckSourceAsync(PlannedFile step, CancellationToken token)
     {
         ValidationPaths.CheckNoLinks(step.Source);
@@ -218,6 +286,9 @@ public sealed class ValidationExecutor(IValidationJournal journal, IPhotoRemoval
             throw new InvalidDataException(UiText.Get("Un plan neuf ne peut pas contenir d'opérations déjà commencées."));
         }
         if ((batch.Categories is null && (batch.KeepOriginals || batch.HiddenPhotos.Count > 0))
+            || batch.Files.Any(file => file.DirectMove
+                ? batch.KeepOriginals || !file.CanMoveDirectly() || file.State is not (FileActionState.Pending or FileActionState.Moving or FileActionState.Completed)
+                : file.State == FileActionState.Moving)
             || batch.Files.Any(file => !file.Generated && (file.Kind == FileActionKind.Copy) != batch.KeepOriginals)
             || batch.Categories is null && batch.Files.Any(file => file.Generated || file.OutputHash != null || file.Rating != 0))
         { throw new InvalidDataException(UiText.Get("Opération incompatible avec le mode de conservation des originaux.")); }

@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using OpenCull.Core;
@@ -62,7 +64,7 @@ public partial class ValidationWindow : ThemedWindow
         {
             DestinationA.Text = _batch.Destinations.A; DestinationB.Text = _batch.Destinations.B; DestinationC.Text = _batch.Destinations.C;
             PreserveSubfolders.IsChecked = _batch.Destinations.PreserveSubfolders;
-            ShowBatch();
+            await ShowBatchAsync(token);
         }
         else { await PreparePreviewAsync(token); }
     });
@@ -72,9 +74,10 @@ public partial class ValidationWindow : ThemedWindow
     private async Task PreparePreviewAsync(CancellationToken token)
     {
         var active = await _store.ReadValidationAsync();
-        if (active is { Authorized: true, Finalized: false }) { _batch = active; ShowBatch(); return; }
+        if (active is { Authorized: true, Finalized: false }) { _batch = active; await ShowBatchAsync(token); return; }
         // Invalidate before asynchronous reads so stale inputs can never be executed.
         _batch = null; _operations.Clear(); _rowsById.Clear();
+        SpacePanel.Visibility = Visibility.Collapsed;
         ValidationStatus.Text = UiText.Get("Préparation du tableau · vérification des sources et destinations…");
         var document = await _store.ReadAsync();
         ShowUnpaired(document);
@@ -82,7 +85,7 @@ public partial class ValidationWindow : ThemedWindow
         _batch = _categories is null ? await new ValidationPlanner().PlanAsync(document, destinations, Progress(), token)
             : await new ValidationPlanner().PlanCategoriesAsync(document, _categories, Progress(), token, PreserveSubfolders.IsChecked == true, _keepOriginals, _exportRatings);
         DestinationOptions.IsExpanded = false;
-        ShowBatch();
+        await ShowBatchAsync(token);
     }
 
     private async void Execute_Click(object sender, RoutedEventArgs e) => await ExecuteAsync();
@@ -105,7 +108,7 @@ public partial class ValidationWindow : ThemedWindow
 
     internal Task ExecuteAsync(IPhotoRemoval? removal = null, Func<int, int, Task<bool>>? confirmIncomplete = null)
     {
-        if (_busy || _batch is not { Finalized: false } || !_batch.HasChanges || _batch.Issues.Any(issue => issue.Blocking)) { return Task.CompletedTask; }
+        if (_busy || _spaceBlocked || _batch is not { Finalized: false } || !_batch.HasChanges || _batch.Issues.Any(issue => issue.Blocking)) { return Task.CompletedTask; }
         _previewDelay.Stop(); _executing = true;
         return RunAsync(async token =>
         {
@@ -124,6 +127,9 @@ public partial class ValidationWindow : ThemedWindow
                 return;
             }
             token.ThrowIfCancellationRequested();
+            await RefreshSpaceAsync(token);
+            if (_spaceBlocked) { ShowBatch(); return; }
+            SpacePanel.Visibility = Visibility.Collapsed;
             var owner = new WindowInteropHelper(this).Handle;
             removal ??= new WindowsPhotoRemoval(owner, path => Dispatcher.InvokeAsync(() =>
                 AskAsync(UiText.Get("Suppression définitive"), UiText.Get("La Corbeille est indisponible. Supprimer définitivement ce fichier ?"),
@@ -134,7 +140,7 @@ public partial class ValidationWindow : ThemedWindow
             var progress = new Progress<ValidationExecutionProgress>(update =>
             {
                 if (!_busy || _closeApproved || generation != _workGeneration) { return; }
-                if (update.File.Kind != FileActionKind.Recycle && update.File.State >= FileActionState.Verified) { _verifiedCopies.Add(update.File.Id); }
+                if (IsCopy(update.File) && update.File.State >= FileActionState.Verified) { _verifiedCopies.Add(update.File.Id); }
                 if (_rowsById.TryGetValue(update.File.Id, out var row))
                 {
                     row.Update(update.File);
@@ -148,16 +154,18 @@ public partial class ValidationWindow : ThemedWindow
             {
                 _batch = await _store.ReadValidationAsync() ?? _batch;
                 ShowUnpaired(await _store.ReadAsync());
-                ShowBatch();
+                await ShowBatchAsync(_lifetime.Token);
             }
         });
     }
 
+    private static bool IsCopy(PlannedFile file) => !file.DirectMove && file.Kind != FileActionKind.Recycle;
+
     private void InitializeExecutionProgress()
     {
         _verifiedCopies.Clear();
-        _copyTotal = _batch!.Files.Count(file => file.Kind != FileActionKind.Recycle);
-        foreach (var file in _batch!.Files.Where(file => file.Kind != FileActionKind.Recycle && file.State >= FileActionState.Verified)) { _verifiedCopies.Add(file.Id); }
+        _copyTotal = _batch!.Files.Count(IsCopy);
+        foreach (var file in _batch!.Files.Where(file => IsCopy(file) && file.State >= FileActionState.Verified)) { _verifiedCopies.Add(file.Id); }
         UpdateExecutionProgress(_batch.Files.Count(file => file.State == FileActionState.Completed));
     }
 
@@ -173,7 +181,9 @@ public partial class ValidationWindow : ThemedWindow
         }
         WorkProgress.IsIndeterminate = false; WorkProgress.Maximum = Math.Max(1, _batch.Files.Count + _copyTotal);
         WorkProgress.Value = completed + _verifiedCopies.Count;
-        WorkProgressText.Text = UiText.Format($"{completed:N0} / {_batch.Files.Count:N0} fichiers traités · {_verifiedCopies.Count:N0} / {_copyTotal:N0} copies vérifiées");
+        WorkProgressText.Text = _copyTotal == 0
+            ? UiText.Format($"{completed:N0} / {_batch.Files.Count:N0} fichiers traités")
+            : UiText.Format($"{completed:N0} / {_batch.Files.Count:N0} fichiers traités · {_verifiedCopies.Count:N0} / {_copyTotal:N0} copies vérifiées");
     }
 
     private IProgress<string> Progress()
@@ -207,6 +217,12 @@ public partial class ValidationWindow : ThemedWindow
 
     private static string RemovalSummary(int count) => count == 1
         ? UiText.Get("1 photo à retirer de la photothèque") : UiText.Format($"{count:N0} photos à retirer de la photothèque");
+
+    private async Task ShowBatchAsync(CancellationToken token)
+    {
+        await RefreshSpaceAsync(token);
+        ShowBatch();
+    }
 
     private void ShowBatch()
     {
@@ -282,9 +298,96 @@ public partial class ValidationWindow : ThemedWindow
             }
         }
         IssuesList.ItemsSource = messages.OrderByDescending(item => blocking.Contains(item.Key)).ThenBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(item => (blocking.Contains(item.Key) ? UiText.Get("BLOQUANT · ") : UiText.Get("LAISSÉ INTACT · ")) + item.Key + " · " + string.Join(" · ", item.Value)).ToArray();
+            .Select(item => new IssueRow(item.Key, blocking.Contains(item.Key), item.Value)).ToArray();
         IssuesPanel.Header = UiText.Format($"⚠ À vérifier · {messages.Count:N0}   |   Blocages · {blocking.Count:N0}");
+        if (messages.Count > 0 && IssuesPanel.Visibility != Visibility.Visible) { IssuesPanel.IsExpanded = true; }
         IssuesPanel.Visibility = messages.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _blockingIssues = blocking.Count > 0;
+        LayoutReview();
+    }
+
+    internal sealed class IssueRow(string path, bool blocking, List<string> messages)
+    {
+        public string FullPath => path;
+        public string PreviewPath => path;
+        public string Name => Path.GetFileName(path) is { Length: > 0 } name ? name : path;
+        public bool Blocking => blocking;
+        public string Status => blocking ? UiText.Get("Bloquant") : UiText.Get("Inchangé");
+        public string Reason => messages[0];
+        public string Details => string.Join(Environment.NewLine, messages.Skip(1));
+    }
+
+    private bool _manualSplit;
+    private bool _blockingIssues;
+
+    private void ExportContent_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Keep both tables reachable when the category rules or several drives are visible.
+        var spare = Math.Max(0, e.NewSize.Height - 500);
+        SpaceViewport.MaxHeight = Math.Min(116, 60 + spare * 0.3);
+        UpdateOptionsHeight();
+    }
+
+    private void UpdateOptionsHeight()
+    {
+        var spare = Math.Max(0, ExportContent.ActualHeight - 500);
+        var warnings = IssuesPanel.IsExpanded && IssuesPanel.Visibility == Visibility.Visible;
+        var extra = (OperationsPanel.IsExpanded ? 0 : 60) + (warnings ? 0 : 64);
+        ExportOptions.MaxHeight = Math.Min(264, 104 + extra + spare * 0.7);
+    }
+
+    private void ReviewArea_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutReview();
+
+    private void ReviewExpansionChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) { LayoutReview(); }
+    }
+
+    private void ReviewDragStarted(object sender, DragStartedEventArgs e) => _manualSplit = true;
+
+    private void ReviewSplitter_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Up or Key.Down) { _manualSplit = true; }
+    }
+
+    private void ResetReviewSplit(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _manualSplit = false;
+        LayoutReview();
+    }
+
+    private void LayoutReview()
+    {
+        UpdateOptionsHeight();
+        var operations = OperationsPanel.IsExpanded;
+        var warnings = IssuesPanel.Visibility == Visibility.Visible && IssuesPanel.IsExpanded;
+        OperationsGrid.Visibility = operations ? Visibility.Visible : Visibility.Collapsed;
+        var open = operations && warnings;
+        ReviewSplitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        var height = Math.Max(0, ReviewArea.ActualHeight - ReviewSplitter.Height);
+        OperationsRow.MinHeight = open ? Math.Min(60, height * 0.38) : 0;
+        WarningsRow.MinHeight = open ? Math.Min(72, height * 0.45) : 0;
+        if (!open)
+        {
+            _manualSplit = false;
+            OperationsRow.Height = operations ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            WarningsRow.Height = warnings ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            return;
+        }
+        if (_manualSplit || height == 0) { return; }
+
+        // Measure short lists at the actual width so wrapped details get enough room.
+        var count = IssuesList.Items.Count;
+        var fraction = _blockingIssues ? 0.60 : count > 10 ? 0.50 : 0.35;
+        if (!_blockingIssues && count <= 3 && ReviewArea.ActualWidth > 0)
+        {
+            WarningArea.Measure(new Size(ReviewArea.ActualWidth, double.PositiveInfinity));
+            fraction = Math.Min(1 - OperationsRow.MinHeight / height, Math.Ceiling(WarningArea.DesiredSize.Height) / height);
+        }
+        // Both rows use star sizing so a manual split survives window resizing.
+        OperationsRow.Height = new GridLength(1 - fraction, GridUnitType.Star);
+        WarningsRow.Height = new GridLength(fraction, GridUnitType.Star);
     }
 
     private static string ModeLabel(bool keep) => keep ? UiText.Get("Originaux conservés") : UiText.Get("Originaux NON CONSERVÉS");
@@ -327,7 +430,8 @@ public partial class ValidationWindow : ThemedWindow
         Destinations.IsEnabled = PreserveSubfolders.IsEnabled = !_busy && !pending && !finished;
         var blocked = _batch?.Issues.Any(issue => issue.Blocking) == true;
         ErrorsButton.Visibility = !_busy && !finished && blocked ? Visibility.Visible : Visibility.Collapsed;
-        ExecuteButton.IsEnabled = !_busy && _batch is { Finalized: false } && _batch.HasChanges && !blocked;
+        RefreshSpaceButton.IsEnabled = !_busy;
+        ExecuteButton.IsEnabled = !_busy && _batch is { Finalized: false } && _batch.HasChanges && !blocked && !_spaceBlocked;
         ExecuteButton.Content = pending ? UiText.Get("Reprendre la validation") : UiText.Get("Valider les opérations");
         ExecuteButton.Visibility = _busy || finished || blocked ? Visibility.Collapsed : Visibility.Visible;
         FinishButton.Visibility = !_busy && finished ? Visibility.Visible : Visibility.Collapsed;
@@ -341,6 +445,8 @@ public partial class ValidationWindow : ThemedWindow
     {
         if (_busy || ExecuteButton is null || _batch is { Authorized: true, Finalized: false } || !IsLoaded) { return; }
         _batch = null; _operations.Clear(); _rowsById.Clear(); IssuesList.ItemsSource = null; IssuesPanel.Visibility = Visibility.Collapsed;
+        LayoutReview();
+        SpacePanel.Visibility = Visibility.Collapsed;
         ValidationStatus.Text = UiText.Get("Actualisation du tableau…"); UpdateControls();
         _previewDelay.Stop(); _previewDelay.Start();
     }
@@ -352,7 +458,7 @@ public partial class ValidationWindow : ThemedWindow
         { throw new InvalidOperationException(UiText.Get("Un plan ayant commencé des opérations ne peut pas être abandonné automatiquement.")); }
         _batch = current with { Finalized = true, Error = "Unstarted plan explicitly abandoned." };
         RequiresProjectReload = true;
-        await _store.SaveBatchAsync(_batch); ShowBatch();
+        await _store.SaveBatchAsync(_batch); await ShowBatchAsync(token);
         ValidationStatus.Text = UiText.Get("Plan non commencé abandonné. Aucun fichier déplacé ou supprimé.");
     });
 
@@ -470,6 +576,7 @@ public partial class ValidationWindow : ThemedWindow
             FileActionState.CopyReady => UiText.Get("Copie prête"),
             FileActionState.Verified => UiText.Get("Copie vérifiée"),
             FileActionState.Removing => UiText.Get("Retrait en cours"),
+            FileActionState.Moving => UiText.Get("Déplacement en cours"),
             _ => UiText.Get("Terminé"),
         };
         public void Update(PlannedFile updated) { file = updated; PropertyChanged?.Invoke(this, new(nameof(State))); }

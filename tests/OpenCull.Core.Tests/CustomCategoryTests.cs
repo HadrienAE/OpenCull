@@ -362,11 +362,14 @@ public sealed class CustomCategoryTests : IDisposable
         var plan = await new ValidationPlanner().PlanCategoriesAsync(document, [category], keepOriginals: keep, exportRatings: true);
         Assert.Empty(plan.Issues);
         Assert.Equal(2, plan.Files.Count(file => file.OutputHash != null));
+        Assert.All(plan.Files, file => Assert.Equal(!keep && file.Source == photo.RawPath, file.DirectMove));
         Assert.False(Directory.Exists(target));
         await store.SaveBatchAsync(plan with { Authorized = true });
         var resumed = (await store.ReadValidationAsync())!;
         var result = await new ValidationExecutor(store, new TestTrash(_folder)).ExecuteAsync(resumed, document, true);
         Assert.True(result.Finalized);
+        Assert.All(resumed.Files.Where(file => file.OutputHash != null), file =>
+            Assert.Equal(new FileInfo(file.Destination!).Length, file.OutputLength));
         using var exported = File.OpenRead(Path.Combine(target, "photo.jpg"));
         Assert.Equal(5, JpegXmpRating.Read(exported));
         Assert.Equal(5, XmpRating.Read(File.ReadAllBytes(Path.Combine(target, "photo.xmp"))));

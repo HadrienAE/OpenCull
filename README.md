@@ -48,6 +48,8 @@ Press **Ctrl+5** to give a photo five stars. Filter by five stars to review your
 
 **Categories determine file actions.** Open **Export** and review the full plan, including any files marked for removal. Enable **Keep originals** if you want to copy your picks and leave the source files in place.
 
+With **Keep originals** off, OpenCull moves unchanged files directly on the same volume. Transfers between drives and files that need updated ratings require space for a verified copy. Export checks available space before starting.
+
 ## Development
 
 Use **Windows x64** and the **.NET 10 SDK** specified in [global.json](global.json). From the repository root, build and run the WPF app with PowerShell.
